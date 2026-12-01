@@ -7,6 +7,7 @@ export const attestationTemplateFilesDest = '/data/uploads/attestation-templates
 export const contractTemplateFilesDest = '/data/uploads/contract-templates'
 export const contractFilesDest = '/data/uploads/contracts'
 
+import { isEmailCodeSkipped } from './helpers/archiveAuth'
 import { formatDate } from './helpers/formatDate'
 
 export { formatDate }
@@ -139,7 +140,8 @@ export const checkAuth = async ({ email, code, token }) => {
             code: true,
         },
     })
-    if (process.env.NODE_ENV === 'production' && authPair?.code !== code) return false
+    // Archive : le code n'est jamais envoye, seul le jeton compte (helpers/archiveAuth.js)
+    if (process.env.NODE_ENV === 'production' && !isEmailCodeSkipped() && authPair?.code !== code) return false
 
     const userApiToken = await prisma.claro_api_token.findMany({
         where: { claro_user: { mail: email } },
