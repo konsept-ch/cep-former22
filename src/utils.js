@@ -108,18 +108,26 @@ export const createService = (
             }
             winstonLogger.error(error.stack)
 
-            if (logHelper) {
-                await prisma.former22_log.update({
-                    where: { id: logId },
-                    data: {
-                        actionStatus: LOG_STATUSES.FAIL,
-                        entityName: error.message,
-                        actionName: error.stack,
-                    },
-                })
+            // Si la base est en panne, cette ecriture echoue a son tour : sans ce try/catch, l'erreur
+            // sortait du handler et la requete restait sans reponse (« Failed to fetch » cote Admin UI).
+            if (logHelper && logId != null) {
+                try {
+                    await prisma.former22_log.update({
+                        where: { id: logId },
+                        data: {
+                            actionStatus: LOG_STATUSES.FAIL,
+                            entityName: error.message,
+                            actionName: error.stack,
+                        },
+                    })
+                } catch (logError) {
+                    winstonLogger.error(`Could not mark log ${logId} as failed: ${logError.message}`)
+                }
             }
 
-            res.status(500).send({ message: 'Erreur de serveur' })
+            if (!res.headersSent) {
+                res.status(500).send({ message: 'Erreur de serveur' })
+            }
         }
     })
 }
@@ -215,7 +223,18 @@ export const authMiddleware = async (req, res, next) => {
     const email = req.headers['x-login-email-address'].trim()
     const code = req.headers['x-login-email-code'].trim()
     const token = req.headers['x-login-token'].trim()
-    const isAuthenticated = await checkAuth({ email, code, token })
+
+    // Une erreur de base (mot de passe change, MySQL injoignable) n'etait pas rattrapee : la
+    // promesse rejetee laissait la requete sans reponse, et l'Admin UI affichait « Failed to
+    // fetch » sans autre indice. On repond 503, et la cause reste dans les logs.
+    let isAuthenticated
+    try {
+        isAuthenticated = await checkAuth({ email, code, token })
+    } catch (error) {
+        winstonLogger.error(`Authentication check failed for ${req.method} ${req.originalUrl}: ${error.message}`)
+        res.status(503).send({ error: 'Service momentanément indisponible, veuillez réessayer dans quelques instants' })
+        return
+    }
 
     if (isAuthenticated) {
         next()
