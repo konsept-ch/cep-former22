@@ -13,7 +13,7 @@ import { creerAvecRepriseSurConflit } from './conflitSlug'
 import {
     ATTESTATIONS_FOLDER_NAME,
     findAttestationsFolder,
-    findExistingAttestation,
+    findExistingAttestations,
     resolvePersonalRootNode,
 } from './attestationsResolvers'
 import { assurerEspacePersonnel } from './espacePersonnel'
@@ -496,6 +496,42 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
         })
     }
 
+    // Retire les attestations que la nouvelle remplace. Suppression douce, comme le bouton
+    // de Claroline : le noeud passe en `active = 0` et reste recuperable. Appele APRES la
+    // creation de la nouvelle : un echec ici laisse un doublon, jamais un participant sans
+    // attestation. C'est pourquoi il n'interrompt pas la generation.
+    const desactiverAnciennesAttestations = async (anciennes) => {
+        if (anciennes.length === 0) {
+            return
+        }
+
+        const uuids = anciennes.map(({ id }) => id)
+
+        try {
+            await callApi({
+                req,
+                path: '/resources/collection/delete',
+                method: 'delete',
+                params: [...uuids.map((uuid) => ['ids[]', uuid]), ['hard', 'false']],
+            })
+            logStep('previous-attestations-disabled', {
+                previousResourceUuids: uuids,
+            })
+        } catch (error) {
+            logStep('previous-attestations-disable-failed', {
+                previousResourceUuids: uuids,
+                message: error?.message,
+            })
+            winstonLogger.error(
+                `Attestation generation: previous attestations not disabled: ${JSON.stringify({
+                    inscriptionUuid: currentInscription.uuid,
+                    previousResourceUuids: uuids,
+                    message: error?.message,
+                })}`
+            )
+        }
+    }
+
     const foundAttestationsFolder = findAttestationsFolder(resources)
 
     if (foundAttestationsFolder != null) {
@@ -503,28 +539,33 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
             attestationsFolderUuid: foundAttestationsFolder.id,
         })
 
-        // Idempotence : une relance ne doit pas empiler un enieme PDF. Le flux historique
-        // creait une nouvelle ressource a chaque appel, d'ou les attestations en trois ou
-        // quatre exemplaires constatees sur CHE/26/03.
+        // Une regeneration REMPLACE l'attestation de la session : on depose la nouvelle, puis
+        // on retire les anciennes. Un seul PDF par session reste visible, ce qui tient la
+        // promesse de l'anti-doublon de CHE/26/03 (25.09.2026). Jusqu'au 17.12.2026, l'ancienne
+        // etait gardee et la nouvelle jetee : corriger un modele puis regenerer ne changeait
+        // rien, avec un message de succes.
+        // docs/90-incidents/2026-12-16-attestation-regeneree-non-remplacee.md
         const existingAttestations = await callApi({
             req,
             path: `resource/${foundAttestationsFolder.id}`,
         })
 
-        const alreadyDeposited = findExistingAttestation(existingAttestations, sessionName)
+        const anciennesAttestations = findExistingAttestations(existingAttestations, sessionName)
 
-        if (alreadyDeposited != null) {
+        if (anciennesAttestations.length > 0) {
             logStep('attestation-already-present', {
                 attestationsFolderUuid: foundAttestationsFolder.id,
-                existingResourceUuid: alreadyDeposited.id,
+                existingResourceUuids: anciennesAttestations.map(({ id }) => id),
                 resourceName: sessionName,
             })
-        } else {
-            await creerAvecRepriseSurConflit(() => createResource({ uuid: foundAttestationsFolder.id }), {
-                journaliser: (tentative, erreur) =>
-                    logStep('slug-conflict-retry', { tentative, parent: 'folder', message: erreur.message }),
-            })
         }
+
+        await creerAvecRepriseSurConflit(() => createResource({ uuid: foundAttestationsFolder.id }), {
+            journaliser: (tentative, erreur) =>
+                logStep('slug-conflict-retry', { tentative, parent: 'folder', message: erreur.message }),
+        })
+
+        await desactiverAnciennesAttestations(anciennesAttestations)
     } else {
         logStep('attestations-folder-create-started', {
             rootResourceUuid: rootNode.uuid,

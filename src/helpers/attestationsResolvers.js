@@ -40,22 +40,26 @@ export const resolvePersonalRootNode = (nodes) => {
 }
 
 /**
- * Rend l'attestation deja deposee pour cette session, s'il y en a une.
+ * Rend les attestations deja deposees pour cette session : celles que la nouvelle remplace.
  *
- * Le flux historique creait une nouvelle ressource a chaque appel, d'ou les attestations
- * en trois ou quatre exemplaires constatees sur CHE/26/03. La ressource porte le nom de
- * la session : c'est ce qui permet de reconnaitre un depot deja fait.
+ * La ressource porte le nom de la session : c'est ce qui permet de reconnaitre un depot
+ * deja fait. On les rend **toutes** : le flux d'avant le 25.09.2026 creait une ressource a
+ * chaque appel, d'ou les attestations en trois ou quatre exemplaires de CHE/26/03.
+ *
+ * Jusqu'au 17.12.2026, une attestation deja presente etait gardee telle quelle : regenerer
+ * apres avoir corrige un modele ne deposait rien, et l'ecran affichait quand meme un succes.
+ * docs/90-incidents/2026-12-16-attestation-regeneree-non-remplacee.md
  *
  * @param {Array<{ name: string }>|null|undefined} resources contenu du dossier
  * @param {string} sessionName
- * @returns {object|null}
+ * @returns {object[]}
  */
-export const findExistingAttestation = (resources, sessionName) => {
+export const findExistingAttestations = (resources, sessionName) => {
     if (!Array.isArray(resources) || !sessionName) {
-        return null
+        return []
     }
 
-    return resources.find(({ name }) => name === sessionName) ?? null
+    return resources.filter((resource) => resource?.name === sessionName)
 }
 
 /**

@@ -163,6 +163,16 @@ createService(
     async (req, res) => {
         const { selectedAttestationTemplateUuid, uuids } = req.body
 
+        // « Aucune attestation » est preselectionne dans la fenetre de generation de l'Admin UI.
+        // Sans ce refus, `generateAttestation` rendait la main sans rien faire, chaque
+        // inscription etait comptee comme generee et l'ecran affichait un succes.
+        // docs/90-incidents/2026-12-16-attestation-regeneree-non-remplacee.md
+        if (!selectedAttestationTemplateUuid) {
+            res.status(400).json({ message: "Aucun modèle d'attestation n'a été choisi." })
+
+            return
+        }
+
         const inscriptions = await prisma.claro_cursusbundle_course_session_user.findMany({
             select: {
                 id: true,

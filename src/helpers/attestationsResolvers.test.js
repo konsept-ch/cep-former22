@@ -18,7 +18,7 @@ import { describe, it } from 'node:test'
 import {
     ATTESTATIONS_FOLDER_NAME,
     findAttestationsFolder,
-    findExistingAttestation,
+    findExistingAttestations,
     resolvePersonalRootNode,
 } from './attestationsResolvers.js'
 
@@ -75,7 +75,7 @@ describe('resolvePersonalRootNode', () => {
     })
 })
 
-describe('findExistingAttestation', () => {
+describe('findExistingAttestations', () => {
     const sessionName = 'Lutte contre les plantes 2026 session 03'
 
     it('reconnait un depot deja fait pour cette session', () => {
@@ -84,32 +84,50 @@ describe('findExistingAttestation', () => {
             { id: 'b', name: sessionName },
         ]
 
-        assert.equal(findExistingAttestation(resources, sessionName).id, 'b')
+        assert.deepEqual(
+            findExistingAttestations(resources, sessionName).map(({ id }) => id),
+            ['b']
+        )
     })
 
-    it('rend null quand le dossier ne contient pas cette session', () => {
+    it('rend tous les exemplaires, pour qu une regeneration les remplace tous', () => {
+        // CHE/26/03 : jusqu a quatre PDF de la meme session dans le meme dossier
+        const resources = [
+            { id: 'a', name: sessionName },
+            { id: 'b', name: 'Une autre session' },
+            { id: 'c', name: sessionName },
+            { id: 'd', name: sessionName },
+        ]
+
+        assert.deepEqual(
+            findExistingAttestations(resources, sessionName).map(({ id }) => id),
+            ['a', 'c', 'd']
+        )
+    })
+
+    it('rend une liste vide quand le dossier ne contient pas cette session', () => {
         const resources = [{ id: 'a', name: 'Une autre session' }]
 
-        assert.equal(findExistingAttestation(resources, sessionName), null)
+        assert.deepEqual(findExistingAttestations(resources, sessionName), [])
     })
 
     it('exige une correspondance exacte du nom', () => {
         const resources = [{ id: 'a', name: `${sessionName} (copie)` }]
 
-        assert.equal(findExistingAttestation(resources, sessionName), null)
+        assert.deepEqual(findExistingAttestations(resources, sessionName), [])
     })
 
-    it('rend null sur un dossier vide ou une reponse non exploitable', () => {
-        for (const entree of [[], null, undefined, {}, 'oui']) {
-            assert.equal(findExistingAttestation(entree, sessionName), null)
+    it('rend une liste vide sur un dossier vide ou une reponse non exploitable', () => {
+        for (const entree of [[], null, undefined, {}, 'oui', [null]]) {
+            assert.deepEqual(findExistingAttestations(entree, sessionName), [])
         }
     })
 
-    it('rend null quand le nom de session est absent, plutot que de faire un faux positif', () => {
+    it('rend une liste vide quand le nom de session est absent, plutot que de faire un faux positif', () => {
         const resources = [{ id: 'a', name: '' }]
 
         for (const nom of ['', null, undefined]) {
-            assert.equal(findExistingAttestation(resources, nom), null)
+            assert.deepEqual(findExistingAttestations(resources, nom), [])
         }
     })
 })
