@@ -107,7 +107,7 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
     })
 
     if (!attestation) {
-        throw new AttestationGenerationError("Le modÃ¨le d'attestation demandÃ© est introuvable.", {
+        throw new AttestationGenerationError("Le modèle d'attestation demandé est introuvable.", {
             selectedTemplateUuid,
             inscriptionUuid: currentInscription.uuid,
         })
@@ -123,7 +123,7 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
     })
 
     if (!fs.existsSync(templatePath)) {
-        throw new AttestationGenerationError("Le fichier du modÃ¨le d'attestation est introuvable sur le serveur.", {
+        throw new AttestationGenerationError("Le fichier du modèle d'attestation est introuvable sur le serveur.", {
             selectedTemplateUuid,
             inscriptionUuid: currentInscription.uuid,
             fileOriginalName: attestation.fileOriginalName,
@@ -258,7 +258,7 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
     })
 
     if (!Array.isArray(uploadedFile) || !uploadedFile[0]?.size || !uploadedFile[0]?.url) {
-        throw new AttestationGenerationError("L'upload du PDF dans Claroline a Ã©chouÃ©.", {
+        throw new AttestationGenerationError("L'upload du PDF dans Claroline a échoué.", {
             selectedTemplateUuid,
             inscriptionUuid: currentInscription.uuid,
         })
@@ -293,7 +293,7 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
     })
 
     if (!Array.isArray(resources)) {
-        throw new AttestationGenerationError('La lecture des ressources personnelles Claroline a Ã©chouÃ©.', {
+        throw new AttestationGenerationError('La lecture des ressources personnelles Claroline a échoué.', {
             selectedTemplateUuid,
             inscriptionUuid: currentInscription.uuid,
             rootResourceUuid: rootNode.uuid,
@@ -484,7 +484,7 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
         })
 
         if (!createdResource?.resourceNode?.id) {
-            throw new AttestationGenerationError("La crÃ©ation de la ressource d'attestation Claroline a Ã©chouÃ©.", {
+            throw new AttestationGenerationError("La création de la ressource d'attestation Claroline a échoué.", {
                 selectedTemplateUuid,
                 inscriptionUuid: currentInscription.uuid,
                 parentResourceUuid: uuid,
@@ -747,14 +747,11 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
         })
 
         if (!newAttestationsFolder?.resourceNode?.id) {
-            throw new AttestationGenerationError(
-                'La crÃ©ation du dossier Mes attestations dans Claroline a Ã©chouÃ©.',
-                {
-                    selectedTemplateUuid,
-                    inscriptionUuid: currentInscription.uuid,
-                    rootResourceUuid: rootNode.uuid,
-                }
-            )
+            throw new AttestationGenerationError('La création du dossier Mes attestations dans Claroline a échoué.', {
+                selectedTemplateUuid,
+                inscriptionUuid: currentInscription.uuid,
+                rootResourceUuid: rootNode.uuid,
+            })
         }
         logStep('attestations-folder-created', {
             attestationsFolderUuid: newAttestationsFolder.resourceNode.id,
