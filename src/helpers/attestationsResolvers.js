@@ -40,26 +40,31 @@ export const resolvePersonalRootNode = (nodes) => {
 }
 
 /**
- * Rend les attestations deja deposees pour cette session : celles que la nouvelle remplace.
+ * Rend les attestations a retirer : toutes les attestations actives de la session, sauf la
+ * plus recente (le plus grand `id`, auto-incremente par MySQL).
  *
- * La ressource porte le nom de la session : c'est ce qui permet de reconnaitre un depot
- * deja fait. On les rend **toutes** : le flux d'avant le 25.09.2026 creait une ressource a
- * chaque appel, d'ou les attestations en trois ou quatre exemplaires de CHE/26/03.
+ * La regle est la meme pour chaque requete, quel que soit le moment ou elle lit la base :
+ * deux regenerations simultanees designent donc le meme PDF a garder, et il n'en reste qu'un.
+ * La version du 17.12.2026 retirait les PDF vus AVANT le depot : chaque requete retirait
+ * l'ancien et gardait le sien, d'ou deux PDF actifs (constate sur VAL le 18.12.2026).
  *
  * Jusqu'au 17.12.2026, une attestation deja presente etait gardee telle quelle : regenerer
  * apres avoir corrige un modele ne deposait rien, et l'ecran affichait quand meme un succes.
  * docs/90-incidents/2026-12-16-attestation-regeneree-non-remplacee.md
  *
- * @param {Array<{ name: string }>|null|undefined} resources contenu du dossier
- * @param {string} sessionName
+ * @param {Array<{ id: number|string }>|null|undefined} noeuds attestations actives de la session
  * @returns {object[]}
  */
-export const findExistingAttestations = (resources, sessionName) => {
-    if (!Array.isArray(resources) || !sessionName) {
+export const attestationsEnTrop = (noeuds) => {
+    if (!Array.isArray(noeuds) || noeuds.length < 2) {
         return []
     }
 
-    return resources.filter((resource) => resource?.name === sessionName)
+    const plusRecente = noeuds.reduce((retenue, candidate) =>
+        Number(candidate.id) > Number(retenue.id) ? candidate : retenue
+    )
+
+    return noeuds.filter((noeud) => noeud !== plusRecente)
 }
 
 /**

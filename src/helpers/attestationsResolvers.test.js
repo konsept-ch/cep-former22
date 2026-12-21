@@ -17,8 +17,8 @@ import { describe, it } from 'node:test'
 
 import {
     ATTESTATIONS_FOLDER_NAME,
+    attestationsEnTrop,
     findAttestationsFolder,
-    findExistingAttestations,
     resolvePersonalRootNode,
 } from './attestationsResolvers.js'
 
@@ -75,59 +75,42 @@ describe('resolvePersonalRootNode', () => {
     })
 })
 
-describe('findExistingAttestations', () => {
-    const sessionName = 'Lutte contre les plantes 2026 session 03'
+describe('attestationsEnTrop', () => {
+    const ids = (noeuds) => attestationsEnTrop(noeuds).map(({ id }) => id)
 
-    it('reconnait un depot deja fait pour cette session', () => {
-        const resources = [
-            { id: 'a', name: 'Une autre session' },
-            { id: 'b', name: sessionName },
-        ]
-
-        assert.deepEqual(
-            findExistingAttestations(resources, sessionName).map(({ id }) => id),
-            ['b']
-        )
+    it('garde la plus recente et rend les autres a retirer', () => {
+        assert.deepEqual(ids([{ id: 10 }, { id: 42 }, { id: 17 }]), [10, 17])
     })
 
-    it('rend tous les exemplaires, pour qu une regeneration les remplace tous', () => {
-        // CHE/26/03 : jusqu a quatre PDF de la meme session dans le meme dossier
-        const resources = [
-            { id: 'a', name: sessionName },
-            { id: 'b', name: 'Une autre session' },
-            { id: 'c', name: sessionName },
-            { id: 'd', name: sessionName },
-        ]
-
-        assert.deepEqual(
-            findExistingAttestations(resources, sessionName).map(({ id }) => id),
-            ['a', 'c', 'd']
-        )
+    it('ne retire rien quand une seule attestation est active', () => {
+        assert.deepEqual(ids([{ id: 10 }]), [])
     })
 
-    it('rend une liste vide quand le dossier ne contient pas cette session', () => {
-        const resources = [{ id: 'a', name: 'Une autre session' }]
+    it('designe le meme PDF a garder quel que soit l ordre rendu par MySQL', () => {
+        // Deux regenerations simultanees lisent la base chacune de leur cote : elles doivent
+        // garder le meme PDF, sinon chacune retire celui de l'autre ou les garde tous les deux.
+        const a = { id: 101 }
+        const b = { id: 102 }
+        const ancien = { id: 50 }
 
-        assert.deepEqual(findExistingAttestations(resources, sessionName), [])
+        assert.deepEqual(ids([ancien, a, b]), [50, 101])
+        assert.deepEqual(ids([b, ancien, a]), [50, 101])
     })
 
-    it('exige une correspondance exacte du nom', () => {
-        const resources = [{ id: 'a', name: `${sessionName} (copie)` }]
-
-        assert.deepEqual(findExistingAttestations(resources, sessionName), [])
+    it('reste coherent quand une requete lit avant le depot de l autre', () => {
+        // VAL, 18.12.2026 : chaque requete retirait l'ancien PDF et gardait le sien.
+        // Requete A, avant le depot de B : elle garde a. Requete B, apres : elle garde b, retire a.
+        assert.deepEqual(ids([{ id: 50 }, { id: 101 }]), [50])
+        assert.deepEqual(ids([{ id: 101 }, { id: 102 }]), [101])
     })
 
-    it('rend une liste vide sur un dossier vide ou une reponse non exploitable', () => {
-        for (const entree of [[], null, undefined, {}, 'oui', [null]]) {
-            assert.deepEqual(findExistingAttestations(entree, sessionName), [])
-        }
+    it('compare les id comme des nombres, pas comme du texte', () => {
+        assert.deepEqual(ids([{ id: '9' }, { id: '10' }]), ['9'])
     })
 
-    it('rend une liste vide quand le nom de session est absent, plutot que de faire un faux positif', () => {
-        const resources = [{ id: 'a', name: '' }]
-
-        for (const nom of ['', null, undefined]) {
-            assert.deepEqual(findExistingAttestations(resources, nom), [])
+    it('rend une liste vide sur une entree vide ou non exploitable', () => {
+        for (const entree of [[], null, undefined, {}, 'oui']) {
+            assert.deepEqual(attestationsEnTrop(entree), [])
         }
     })
 })

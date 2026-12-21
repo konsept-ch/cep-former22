@@ -12,8 +12,8 @@ import { convertDocxToPdf } from './libreOffice'
 import { creerAvecRepriseSurConflit } from './conflitSlug'
 import {
     ATTESTATIONS_FOLDER_NAME,
+    attestationsEnTrop,
     findAttestationsFolder,
-    findExistingAttestations,
     resolvePersonalRootNode,
 } from './attestationsResolvers'
 import { assurerEspacePersonnel } from './espacePersonnel'
@@ -496,17 +496,50 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
         })
     }
 
-    // Retire les attestations que la nouvelle remplace. Suppression douce, comme le bouton
-    // de Claroline : le noeud passe en `active = 0` et reste recuperable. Appele APRES la
-    // creation de la nouvelle : un echec ici laisse un doublon, jamais un participant sans
-    // attestation. C'est pourquoi il n'interrompt pas la generation.
-    const desactiverAnciennesAttestations = async (anciennes) => {
-        if (anciennes.length === 0) {
+    // Ne laisse qu'une attestation active pour la session : la plus recente. Appele APRES le
+    // depot : un echec ici laisse un doublon, jamais un participant sans attestation. C'est
+    // pourquoi rien n'interrompt la generation.
+    //
+    // La base est relue apres le depot, et la regle (garder le plus grand `id`) ne depend pas
+    // du moment de la lecture : deux regenerations simultanees gardent le meme PDF. La version
+    // du 17.12.2026 retirait les PDF vus AVANT le depot, et chaque requete gardait le sien.
+    // La recherche couvre tous les dossiers « Mes attestations » actifs de la racine : deux
+    // premieres generations simultanees peuvent en creer deux.
+    // docs/90-incidents/2026-12-16-attestation-regeneree-non-remplacee.md
+    const garderLaPlusRecente = async () => {
+        let enTrop
+
+        try {
+            const actives = await prisma.claro_resource_node.findMany({
+                where: {
+                    name: sessionName,
+                    active: true,
+                    claro_resource_node: {
+                        is: { name: ATTESTATIONS_FOLDER_NAME, parent_id: rootNode.id, active: true },
+                    },
+                },
+                select: { id: true, uuid: true },
+            })
+
+            enTrop = attestationsEnTrop(actives)
+        } catch (error) {
+            logStep('previous-attestations-read-failed', { message: error?.message })
+            winstonLogger.error(
+                `Attestation generation: previous attestations not read: ${JSON.stringify({
+                    inscriptionUuid: currentInscription.uuid,
+                    message: error?.message,
+                })}`
+            )
             return
         }
 
-        const uuids = anciennes.map(({ id }) => id)
+        if (enTrop.length === 0) {
+            return
+        }
 
+        const uuids = enTrop.map(({ uuid }) => uuid)
+
+        // Suppression douce, comme le bouton de Claroline : `active = 0`, recuperable.
         try {
             await callApi({
                 req,
@@ -540,32 +573,12 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
         })
 
         // Une regeneration REMPLACE l'attestation de la session : on depose la nouvelle, puis
-        // on retire les anciennes. Un seul PDF par session reste visible, ce qui tient la
-        // promesse de l'anti-doublon de CHE/26/03 (25.09.2026). Jusqu'au 17.12.2026, l'ancienne
-        // etait gardee et la nouvelle jetee : corriger un modele puis regenerer ne changeait
-        // rien, avec un message de succes.
-        // docs/90-incidents/2026-12-16-attestation-regeneree-non-remplacee.md
-        const existingAttestations = await callApi({
-            req,
-            path: `resource/${foundAttestationsFolder.id}`,
-        })
-
-        const anciennesAttestations = findExistingAttestations(existingAttestations, sessionName)
-
-        if (anciennesAttestations.length > 0) {
-            logStep('attestation-already-present', {
-                attestationsFolderUuid: foundAttestationsFolder.id,
-                existingResourceUuids: anciennesAttestations.map(({ id }) => id),
-                resourceName: sessionName,
-            })
-        }
-
+        // `garderLaPlusRecente` retire les autres. Jusqu'au 17.12.2026, l'ancienne etait gardee
+        // et la nouvelle jetee : corriger un modele puis regenerer ne changeait rien.
         await creerAvecRepriseSurConflit(() => createResource({ uuid: foundAttestationsFolder.id }), {
             journaliser: (tentative, erreur) =>
                 logStep('slug-conflict-retry', { tentative, parent: 'folder', message: erreur.message }),
         })
-
-        await desactiverAnciennesAttestations(anciennesAttestations)
     } else {
         logStep('attestations-folder-create-started', {
             rootResourceUuid: rootNode.uuid,
@@ -762,6 +775,8 @@ export async function generateAttestation(selectedTemplateUuid, req, params) {
                 logStep('slug-conflict-retry', { tentative, parent: 'new-folder', message: erreur.message }),
         })
     }
+
+    await garderLaPlusRecente()
 
     await prisma.former22_inscription.upsert({
         where: {
